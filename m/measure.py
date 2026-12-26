@@ -1,51 +1,50 @@
 # Author: Omid Dabbaghchi Mokri
-import json, time, re, concurrent.futures as cf, urllib.request, urllib.error, collections
-UA={"User-Agent":"entekhab.net data check"}
-def get(u,t=25,h=None,raw=False):
-    t0=time.time()
-    try:
-        r=urllib.request.urlopen(urllib.request.Request(u,headers={**UA,**(h or {})}),timeout=t); b=r.read(); hd=dict(r.headers)
-        return r.status,(b if raw else json.loads(b)),time.time()-t0,hd
-    except urllib.error.HTTPError as e: return e.code,None,time.time()-t0,dict(e.headers)
-    except Exception as e: return type(e).__name__,None,time.time()-t0,{}
-now=time.time()
-S="https://77-216-236-152.sslip.io/v1/"; O={"Origin":"https://entekhab.net"}
-for n,u,h in [("binance ping","https://data-api.binance.vision/api/v3/ping",None),("fapi","https://fapi.binance.com/fapi/v1/ping",None),
-  ("bybit","https://api.bybit.com/v5/market/time",None),("okx","https://www.okx.com/api/v5/public/time",None),("bitstamp","https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=3600&limit=2",None),
-  ("coinbase","https://api.exchange.coinbase.com/time",None),("kraken","https://api.kraken.com/0/public/Time",None),
-  ("tgju hist","https://dashboard-api.tgju.org/v1/tv2/history?symbol=price_eur&resolution=60&from=0&to=%d"%now,None),("tgju today","https://api.tgju.org/v1/market/indicator/today-table-data/price_eur?start=0&length=1",None),
-  ("tgju ajax","https://call4.tgju.org/ajax.json",None),("server perp",S+"candles?s=BTC_PERP&tf=1h",O),("server spot",S+"candles?s=BTC&tf=1h",O),("server fx",S+"candles?s=FX_EURUSD&tf=1h",O),("server health",S+"health",O)]:
-    st,j,dt,hd=get(u,h=h); x=json.dumps(j)[:160] if j is not None else ""
-    print(f"{n:14} {st} {dt:.2f}s {len(json.dumps(j)) if j is not None else 0} {x}")
-st,lg,_,_=get("https://entekhab.net/data/logos/index.json"); L=set(lg or []); print("logos",len(L))
-st,ex,_,hd=get("https://data-api.binance.vision/api/v3/exchangeInfo?permissions=SPOT",60)
-if ex:
-    t=[s for s in ex["symbols"] if s["status"]=="TRADING"]; us=[s["baseAsset"] for s in t if s["quoteAsset"]=="USDT"]; xq=[s for s in t if s["quoteAsset"] in("BTC","ETH","BNB")]
-    print("spot USDT trading",len(us),"with logo",len([x for x in us if x in L]),"no logo",sorted(x for x in us if x not in L)); print("xq trading",len(xq),"logo&usdt",len([s for s in xq if s["baseAsset"] in L and s["baseAsset"] in us]))
-st,m,_,hd=get("https://data.entekhab.net/manifest.json?v=%d"%now)
-if m:
-    c=collections.Counter(); 
-    print("data host",m["t"],m["n"],m["bytes"]/1e6)
-for p in ["data/market.json","data/ticker.json","data/ohlc/index.json","data/fxo/index.json","data/markets/index.json","data/mm.json","data/iran_daily.json","data/quotes.json","data/fx/latest.json","data/candles/BTC_1h.json"]:
-    st,j,dt,hd=get("https://entekhab.net/%s?v=%d"%(p,now)); t=None
-    if isinstance(j,dict): t=j.get("updated_at") or j.get("t") or j.get("at") or j.get("d")
-    print(p,st,f"{dt:.2f}",str(t)[:40],hd.get("Last-Modified"),hd.get("cf-cache-status"),hd.get("Cache-Control"))
-st,i,_,_=get("https://entekhab.net/data/ohlc/index.json?v=%d"%now)
-if i:
-    for tf in("1w","1d","4h","1h"):
-        sp=[(now-v[tf][1])/3600 for k,v in i["s"].items() if tf in v and not k.endswith("_PERP")]; pp=[(now-v[tf][1])/3600 for k,v in i["s"].items() if tf in v and k.endswith("_PERP")]
-        print("ohlc",tf,"spot",len(sp),"%.1f..%.1f h"%(min(sp),max(sp)),"perp",len(pp),"%.1f..%.1f h"%(min(pp),max(pp)))
-st,i,_,_=get("https://entekhab.net/data/fxo/index.json?v=%d"%now)
-if i:
-    for tf in("1d","1h","15m"):
-        a=[(now-v[tf][1])/3600 for v in i["s"].values() if tf in v]; print("fxo",i["t"],tf,len(a),"%.1f..%.1f h"%(min(a),max(a)))
-# speed: 200 coins x 4 tf
-if ex:
-    jobs=[(s,tf) for s in us[:200] for tf in("15m","1h","4h","1d")]; t0=time.time(); w=0; bad=0; by=0
-    def f(a):
-        return get("https://data-api.binance.vision/api/v3/klines?symbol=%sUSDT&interval=%s&limit=1000"%a,30)
-    with cf.ThreadPoolExecutor(24) as p:
-        for st,j,dt,hd in p.map(f,jobs):
-            if st!=200: bad+=1
-            else: by+=len(j); w=max(w,int(hd.get("x-mbx-used-weight-1m") or 0))
-    print("klines",len(jobs),"in %.0fs"%(time.time()-t0),"bad",bad,"rows",by,"max weight/min",w)
+"""the open bank against a second source: Binance's public daily and hourly closes, then OKX and Gate (read for this check only, never kept)"""
+import json, statistics as st, subprocess, time, urllib.request, concurrent.futures as cf
+subprocess.run("git clone -q --depth 1 -b bank https://github.com/omidmokri/coinkurd-data /tmp/bk", shell=True, check=True)
+R = "/tmp/bk/bank/"
+J = json.load(open(R + "index.json"))["s"]
+def get(u):
+    for i in range(3):
+        try:
+            return json.load(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=20))
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 404): return None
+            time.sleep(2)
+        except Exception: time.sleep(2)
+def rows(s, tf, k):
+    return {r[0]: r for r in json.load(open(f"{R}{s}/{tf}/{k}.json"))}
+def binance(c, iv):
+    a = get(f"https://data-api.binance.vision/api/v3/klines?symbol={c}USDT&interval={iv}&limit=300")
+    return {x[0] // 1000: [float(y) for y in x[1:5]] for x in a} if a else None
+def okx(c, iv):
+    a = get(f"https://www.okx.com/api/v5/market/candles?instId={c}-USDT-SWAP&bar={'1Dutc' if iv == '1d' else '1H'}&limit=300") or {}
+    return {int(x[0]) // 1000: [float(y) for y in x[1:5]] for x in a.get("data") or []} or None
+def gate(c, iv):
+    a = get(f"https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair={c}_USDT&interval={iv}&limit=300")
+    return {int(x[0]): [float(x[5]), float(x[3]), float(x[4]), float(x[2])] for x in a} if a else None
+def one(s):
+    c, k = (s[4:], 1000) if s.startswith("1000") else (s, 1)
+    for n, f in (("binance", binance), ("okx", okx), ("gate", gate)):
+        out = []
+        for tf, ks in (("1d", ["2026"]), ("1h", ["2026-12"])):
+            b = f(c, tf)
+            if not b: break
+            m = {}
+            for q in ks: m.update(rows(s, tf, q))
+            t = [x for x in m if x in b and x > time.time() - 300 * 86400 and b[x][3] > 0]
+            if len(t) < 20: break
+            d = [abs(m[x][4] / k / b[x][3] - 1) * 1e4 for x in t]
+            h = [abs(m[x][2] / k / b[x][1] - 1) * 1e4 for x in t]
+            l = [abs(m[x][3] / k / b[x][2] - 1) * 1e4 for x in t]
+            out.append([tf, len(t), round(st.median(d), 1), round(max(d)), round(st.median(h), 1), round(st.median(l), 1)])
+        if len(out) == 2: return s, n, out
+    return s, "none", []
+with cf.ThreadPoolExecutor(4) as ex: O = list(ex.map(one, sorted(J)))
+print("SOURCES", {n: sum(1 for o in O if o[1] == n) for n in ("binance", "okx", "gate", "none")})
+print("NONE", [o[0] for o in O if o[1] == "none"])
+G = [o for o in O if o[2]]
+for i, tf in ((0, "1d"), (1, "1h")):
+    print("ALL", tf, "median of medians (bp) close", st.median([o[2][i][2] for o in G]), "high", st.median([o[2][i][4] for o in G]), "low", st.median([o[2][i][5] for o in G]), "candles", sum(o[2][i][1] for o in G))
+print("WORST")
+for o in sorted(G, key=lambda o: -max(o[2][0][2], o[2][1][2]))[:30]: print(" ", o)
