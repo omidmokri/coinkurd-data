@@ -16,7 +16,8 @@ Candles of every coin that trades on [Hyperliquid](https://hyperliquid.xyz/) (pe
 
 1 hour and 4 hours from 2025-05-25; days and weeks from 2023-05-20, where the days before 2025-05-26 come from the
 contract's mark price and carry no volume. `/bank/index.json` lists the coins, the layout is described in `bank.py`.
-New hours are added several times a day (`bank.yml`), two to eight hours behind the market. The files live on the branch
+New hours are added about four times a day, when the source brings them (`bank.yml`): the bank is one to eight hours
+behind the market. The files live on the branch
 `bank`, one commit without history. No exchange's own candles are in it, and neither Hyperliquid nor Amazon endorses it.
 Reuse of `/bank/` is free under the source's own licence, also commercially.
 
