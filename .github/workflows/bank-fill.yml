@@ -4,8 +4,6 @@ name: Open candle bank, whole history
 # Builds the whole bank (bank.py) again from the first trade on: for the first fill, and every three months for the coins
 # that were listed since. The hourly job (bank.yml) only adds new hours to the coins that are there.
 on:
-  push:
-    branches: [bank-build]
   schedule:
     - cron: "40 4 2 1,4,7,10 *"
   workflow_dispatch:
