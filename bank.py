@@ -41,6 +41,7 @@ COIN = re.compile(r"^k?[A-Z0-9]{1,12}$")                            # not "xyz:N
 OUTSIDE = ("Auto-Deleveraging", "Net Child Vaults", "Settlement")   # and every "Liquidated …": the liquidator's take-over
 TFS = {"1h": 3600, "4h": 14400, "1d": 86400, "1w": 604800}
 MONDAY = 345600                                                     # the first Monday after 1970-01-01
+NOT_IN = {"APEX"}                                                   # no second source to hold its prices against (2026-12-26)
 UTC = datetime.timezone.utc
 _FS = None
 
@@ -271,7 +272,7 @@ def merge(parts, bank, old=None):
             elif r[5] > z[5]:
                 by[r[0]] = r
         h1 = [by[t] for t in sorted(by)]
-        if s not in known and not keep(h1, until):          # a coin once in the bank keeps its past
+        if s in NOT_IN or s not in known and not keep(h1, until):          # a coin once in the bank keeps its past
             continue
         n += 1
         build(bank, s, h1, sorted(M.get(s, [])), until)
