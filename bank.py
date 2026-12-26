@@ -237,11 +237,12 @@ def keep(rows1h, until):
 def build(bank, s, h1, marks, until):
     h1 = [clean(r) for r in closed("1h", h1, until)]
     write(bank, s, "1h", h1)
-    write(bank, s, "4h", closed("4h", derive("4h", h1), until))
+    part = {"4h": day_t(FIRST) + 16 * 3600, "1w": start("1w", day_t(MARK0)) + 604800}       # the source starts inside these: no half candles
+    write(bank, s, "4h", [r for r in closed("4h", derive("4h", h1), until) if r[0] >= part["4h"]])
     d1 = [r for r in derive("1d", h1) if r[0] >= day_t(FULL)]
     d1 = [clean(r) for r in marks if r[0] < day_t(FULL) and (not d1 or r[0] < d1[0][0])] + d1
     write(bank, s, "1d", closed("1d", d1, until))
-    write(bank, s, "1w", closed("1w", derive("1w", d1), until))
+    write(bank, s, "1w", [r for r in closed("1w", derive("1w", d1), until) if r[0] >= part["1w"]])
 
 
 def merge(parts, bank, old=None):

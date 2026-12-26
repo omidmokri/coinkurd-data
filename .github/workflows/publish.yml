@@ -50,8 +50,11 @@ jobs:
         run: |
           pip install -q pillow
           python -I src/scripts/webp.py
+      - name: The open candle bank (bank.py, branch bank)
+        uses: actions/checkout@v4
+        with: { ref: bank, path: open, persist-credentials: false }
       - name: Build the site and its manifest
-        run: python -I build.py src site
+        run: python -I build.py src site open
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
       - id: deploy1

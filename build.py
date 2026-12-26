@@ -3,7 +3,8 @@
 # Author: Omid Dabbaghchi Mokri
 """data.entekhab.net: copies the heavy public folders of entekhab.net into the site folder and writes its manifest.
 
-  python -I build.py SRC SITE                     SRC: a checkout of omidmokri/coinkurd, SITE: a new folder
+  python -I build.py SRC SITE [BANK]              SRC: a checkout of omidmokri/coinkurd, SITE: a new folder,
+                                                  BANK: a checkout of this repository's branch bank (bank.py)
   python -I build.py --status SITE FILE WEEK      a small status file for the repository
 
   /manifest.json   {"t": iso, "n": files, "bytes": total, "f": {"data/ohlc/BTC/1h/2020-01.json": "<first 16 hex of sha256>", ...}}
@@ -29,11 +30,11 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name=
 """
 
 
-def build(src, site):
+def build(src, site, bank=None):
     if os.path.exists(site):
         raise SystemExit(f"{site} exists already")
     files, total = {}, 0
-    for base, kinds in SETS.items():
+    for src, base, kinds in [(src, b, k) for b, k in SETS.items()] + ([(bank, "bank", (".json",))] if bank else []):
         for folder, dirs, names in os.walk(os.path.join(src, base)):
             dirs[:] = sorted(d for d in dirs if NAME.match(d) and not os.path.islink(os.path.join(folder, d)))
             for n in sorted(names):
@@ -49,6 +50,8 @@ def build(src, site):
                 shutil.copyfile(p, out)
                 files[rel] = hashlib.sha256(blob).hexdigest()[:16]
                 total += len(blob)
+    if bank and "bank/index.json" not in files:
+        raise SystemExit("the bank has no index")
     if len(files) < LEAST:
         raise SystemExit(f"only {len(files)} files: the checkout is not whole")
     if total > LIMIT:
@@ -75,7 +78,7 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if len(a) == 4 and a[0] == "--status":
         status(*a[1:])
-    elif len(a) == 2:
+    elif len(a) in (2, 3):
         build(*a)
     else:
         raise SystemExit(__doc__)
