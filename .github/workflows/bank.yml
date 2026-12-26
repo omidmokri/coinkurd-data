@@ -7,6 +7,8 @@ on:
   schedule:
     - cron: "4,19,34,49 * * * *"
   workflow_dispatch:
+    inputs:
+      back: { description: "Hours to take off the end and read again (1 to 48; empty: only what is new)", default: "" }
 
 permissions:
   contents: write
@@ -24,21 +26,25 @@ jobs:
       - uses: actions/checkout@v4
       - name: The bank as it is now
         id: now
+        env: { BACK: "${{ inputs.back }}" }
         run: |
           git fetch -q --depth 1 origin bank && mkdir old && git archive FETCH_HEAD | tar -x -C old
           age=$(( ($(date +%s) - $(python3 -c "import json;print(json.load(open('old/bank/index.json'))['until'])")) / 60 ))
           echo "the bank is $age minutes behind"
-          [ "$age" -ge 170 ] && echo "go=1" >> "$GITHUB_OUTPUT" || true
+          case "$BACK" in ""|[1-9]|[1-3][0-9]|4[0-8]) ;; *) echo "::error::back is 1 to 48"; exit 1;; esac
+          { [ "$age" -ge 170 ] || [ -n "$BACK" ]; } && echo "go=1" >> "$GITHUB_OUTPUT" || true
       - uses: actions/setup-python@v5
         if: steps.now.outputs.go
         with: { python-version: "3.12" }
       - name: New hours, then the check against the old bank
         id: add
         if: steps.now.outputs.go
+        env: { BACK: "${{ inputs.back }}" }
         run: |
           pip install -q pyarrow duckdb
           python -I tests/test_bank.py > /dev/null
           cp -r old/bank bank
+          if [ -n "$BACK" ]; then python -I bank.py --back bank "$BACK"; fi
           python -I bank.py --update bank || { [ $? = 3 ] && exit 0 || exit 1; }
           python -I bank.py --check bank --old old/bank
           echo "new=1" >> "$GITHUB_OUTPUT"

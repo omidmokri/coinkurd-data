@@ -361,6 +361,22 @@ def check(bank, old=None):
     return bad
 
 
+def back(bank, hours):
+    """the last hours taken off, so that --update reads them again from the source (a repair, or a trial of the whole path)"""
+    p = os.path.join(bank, "index.json")
+    j = load(p)
+    until = j["until"] - hours * 3600
+    for s in j["s"]:
+        for tf in TFS:
+            rows = read(bank, s, tf)
+            left = closed(tf, rows, until)
+            for n in {chunk(tf, r[0]) for r in rows} - {chunk(tf, r[0]) for r in left}:
+                os.remove(os.path.join(bank, s, tf, f"{n}.json"))
+            write(bank, s, tf, left)
+    index(bank, until)
+    print(f"{hours} hours taken off, until {day_s(until)} {until % 86400 // 3600:02d}:00")
+
+
 def main(a):
     if a[0] == "--day":
         h, f = day_hours(a[1])
@@ -376,6 +392,8 @@ def main(a):
         merge(a[1], a[2], a[a.index("--old") + 1] if "--old" in a else None)
     elif a[0] == "--update":
         return update(a[1], int(a[a.index("--hours") + 1]) if "--hours" in a else 96)
+    elif a[0] == "--back":
+        back(a[1], int(a[2]))
     elif a[0] == "--check":
         bad = check(a[1], a[a.index("--old") + 1] if "--old" in a else None)
         for b in bad[:30]:
