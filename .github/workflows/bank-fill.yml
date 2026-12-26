@@ -1,0 +1,78 @@
+# Author: Omid Dabbaghchi Mokri
+name: Open candle bank, whole history
+
+# Builds the whole bank (bank.py) again from the first trade on: for the first fill, and every three months for the coins
+# that were listed since. The hourly job (bank.yml) only adds new hours to the coins that are there.
+on:
+  push:
+    branches: [bank-build]
+  schedule:
+    - cron: "40 4 2 1,4,7,10 *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bank
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pyarrow duckdb && python -I tests/test_bank.py
+  days:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      max-parallel: 16
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pyarrow duckdb
+      - name: The trades of every sixteenth day, and the mark prices before them
+        run: |
+          mkdir parts
+          python -I - <<'P' > jobs.txt
+          import datetime as d
+          k, day, out = ${{ matrix.part }}, d.date(2023, 5, 20), []
+          today = d.datetime.now(d.timezone.utc).date()
+          i = 0
+          while day <= today:
+              if i % 16 == k:
+                  print("--mark" if day < d.date(2025, 5, 25) else "--day", day, "parts")
+              day += d.timedelta(1)
+              i += 1
+          P
+          xargs -P 3 -L 1 python -I bank.py < jobs.txt
+          test "$(ls parts | wc -l)" = "$(wc -l < jobs.txt)"
+      - uses: actions/upload-artifact@v4
+        with: { name: "parts-${{ matrix.part }}", path: parts, retention-days: 3 }
+  merge:
+    needs: days
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: parts, pattern: "parts-*", merge-multiple: true }
+      - name: The bank as it is now
+        run: git fetch -q --depth 1 origin bank && mkdir old && git archive FETCH_HEAD | tar -x -C old || echo "no bank yet"
+      - name: Build and check
+        run: |
+          O=""; [ -f old/bank/index.json ] && O="--old old/bank"
+          python -I bank.py --merge parts bank $O
+          python -I bank.py --check bank $O
+          du -sh bank; find bank -type f | wc -l
+      - name: Save it
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: bash save_bank.sh

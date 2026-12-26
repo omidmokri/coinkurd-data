@@ -1,0 +1,50 @@
+# Author: Omid Dabbaghchi Mokri
+name: Open candle bank, new hours
+
+# Adds the newest hours to the bank (bank.py) and publishes it. The source is one to two hours behind the market. GitHub
+# starts only some of the clock's runs, so the clock asks four times an hour and a run with a fresh bank stops at once.
+on:
+  schedule:
+    - cron: "4,19,34,49 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write        # only to start publish.yml after a new hour was saved
+
+concurrency:
+  group: bank
+  cancel-in-progress: false
+
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: The bank as it is now
+        id: now
+        run: |
+          git fetch -q --depth 1 origin bank && mkdir old && git archive FETCH_HEAD | tar -x -C old
+          age=$(( ($(date +%s) - $(python3 -c "import json;print(json.load(open('old/bank/index.json'))['until'])")) / 60 ))
+          echo "the bank is $age minutes behind"
+          [ "$age" -ge 170 ] && echo "go=1" >> "$GITHUB_OUTPUT" || true
+      - uses: actions/setup-python@v5
+        if: steps.now.outputs.go
+        with: { python-version: "3.12" }
+      - name: New hours, then the check against the old bank
+        id: add
+        if: steps.now.outputs.go
+        run: |
+          pip install -q pyarrow duckdb
+          python -I tests/test_bank.py > /dev/null
+          cp -r old/bank bank
+          python -I bank.py --update bank || { [ $? = 3 ] && exit 0 || exit 1; }
+          python -I bank.py --check bank --old old/bank
+          echo "new=1" >> "$GITHUB_OUTPUT"
+      - name: Save and publish
+        if: steps.add.outputs.new
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          bash save_bank.sh
+          gh workflow run publish.yml --ref main
