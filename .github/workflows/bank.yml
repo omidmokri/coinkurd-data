@@ -1,7 +1,7 @@
 # Author: Omid Dabbaghchi Mokri
 name: Open candle bank, new hours
 
-# Adds the newest hours to the bank (bank.py) and publishes it. The source brings new hours about four times a day (seen at 04:34, 10:35, 16:34 and 22:35 UTC). GitHub
+# Adds the newest hours to the bank (bank.py) and publishes it. The source brings new hours about four times a day (seen at 16:34, 22:35 and 04:34 UTC). GitHub
 # starts only some of the clock's runs, so the clock asks four times an hour and a run with a fresh bank stops at once.
 on:
   schedule:
